@@ -42,6 +42,7 @@ import { ESLintRules } from "eslint/rules";
 import { Linter as ESLinter } from "eslint/universal";
 import { builtinRules, shouldUseFlatConfig } from "eslint/use-at-your-own-risk";
 import {
+	BlockStatement,
 	Comment,
 	PrivateIdentifier,
 	PropertyDefinition,
@@ -49,6 +50,18 @@ import {
 	WhileStatement,
 } from "estree";
 import { Language, RuleDefinition, SettingsConfig } from "@eslint/core";
+
+interface TSModuleBlock {
+	type: "TSModuleBlock";
+}
+
+declare module "eslint" {
+	namespace Rule.AST {
+		interface AdditionalParentMap {
+			ExportDefaultDeclaration: BlockStatement | TSModuleBlock;
+		}
+	}
+}
 
 const SOURCE = `var foo = bar;`;
 
@@ -839,6 +852,33 @@ rule = {
 				node.parent;
 			},
 			WhileStatement(node: WhileStatement) {},
+			ImportSpecifier(node) {
+				node satisfies Rule.AST.ImportSpecifier;
+				node.parent.type satisfies "ImportDeclaration";
+				node.parent.parent.type satisfies "Program";
+				node.parent.parent.parent satisfies null;
+			},
+			"ImportSpecifier:exit"(node) {
+				node.parent.type satisfies "ImportDeclaration";
+			},
+			Property(node) {
+				node.parent.type satisfies "ObjectExpression" | "ObjectPattern";
+			},
+			VariableDeclarator(node) {
+				node.parent.type satisfies "VariableDeclaration";
+			},
+			MethodDefinition(node) {
+				node.parent.type satisfies "ClassBody";
+			},
+			SwitchCase(node) {
+				node.parent.type satisfies "SwitchStatement";
+			},
+			ExportDefaultDeclaration(node) {
+				node.parent.type satisfies
+					| "Program"
+					| "BlockStatement"
+					| "TSModuleBlock";
+			},
 			Program(node) {
 				// @ts-expect-error
 				node.parent;
@@ -1028,11 +1068,21 @@ type DeprecatedRuleContextKeys =
 			"CallExpression:exit"(node) {
 				node.type; // $ExpectType "CallExpression"
 			},
+			ImportDeclaration(node) {
+				for (const specifier of node.specifiers) {
+					if (specifier.type === "ImportSpecifier") {
+						specifier.parent.type satisfies "ImportDeclaration";
+					}
+				}
+			},
 			"*"(node: Rule.Node) {
 				if (node.type === "Program") {
 					node.parent; // $ExpectType null
 				} else {
 					node.parent; // $ExpectType Node
+				}
+				if (node.type === "ImportSpecifier") {
+					node.parent.type satisfies "ImportDeclaration";
 				}
 				if (!node.parent) {
 					node.type; // $ExpectType "Program"
@@ -1042,6 +1092,23 @@ type DeprecatedRuleContextKeys =
 		} satisfies Rule.RuleListener;
 	},
 });
+
+declare const exportDefaultParent: (
+	node: Rule.AST.ExportDefaultDeclaration,
+) => void;
+declare const exportDefaultNode: Omit<
+	Rule.AST.ExportDefaultDeclaration,
+	"parent"
+>;
+declare const ruleProgram: Rule.AST.Program;
+declare const blockStatement: BlockStatement;
+declare const tsModuleBlock: TSModuleBlock;
+
+exportDefaultParent({ ...exportDefaultNode, parent: ruleProgram });
+exportDefaultParent({ ...exportDefaultNode, parent: blockStatement });
+exportDefaultParent({ ...exportDefaultNode, parent: tsModuleBlock });
+// @ts-expect-error -- only the standard and explicitly added parents are allowed
+exportDefaultParent({ ...exportDefaultNode, parent: null });
 
 (): JSRuleDefinition => ({
 	// @ts-expect-error invalid return type

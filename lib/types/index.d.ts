@@ -645,6 +645,40 @@ export type JSSyntaxElement = {
 	loc?: ESTree.SourceLocation | null | undefined;
 };
 
+type JSProgram = AST.Program;
+type JSToken = AST.Token;
+
+type UnmodeledRuleNode<Type extends Rule.NodeTypes> = Extract<
+	ESTree.Node,
+	{ type: Type }
+> &
+	Rule.NodeParentExtension;
+
+interface BaseParentMap {
+	ExportDefaultDeclaration: Rule.AST.Program;
+	ImportDeclaration: Rule.AST.Program;
+	ImportSpecifier: Rule.AST.ImportDeclaration;
+	MethodDefinition: UnmodeledRuleNode<"ClassBody">;
+	Property: UnmodeledRuleNode<"ObjectExpression" | "ObjectPattern">;
+	SwitchCase: UnmodeledRuleNode<"SwitchStatement">;
+	VariableDeclarator: UnmodeledRuleNode<"VariableDeclaration">;
+}
+
+type ParentOf<Type extends keyof BaseParentMap> =
+	| BaseParentMap[Type]
+	| (Type extends keyof Rule.AST.AdditionalParentMap
+			? Rule.AST.AdditionalParentMap[Type]
+			: never);
+
+type PreciselyTypedRuleNode =
+	| Rule.AST.ExportDefaultDeclaration
+	| Rule.AST.ImportDeclaration
+	| Rule.AST.ImportSpecifier
+	| Rule.AST.MethodDefinition
+	| Rule.AST.Property
+	| Rule.AST.SwitchCase
+	| Rule.AST.VariableDeclarator;
+
 export namespace Rule {
 	interface RuleModule extends RuleDefinition<{
 		LangOptions: Linter.LanguageOptions;
@@ -667,7 +701,7 @@ export namespace Rule {
 				| undefined;
 		} & {
 			// A `Program` visitor's node type has no `parent` property.
-			Program?: ((node: AST.Program) => void) | undefined;
+			Program?: ((node: JSProgram) => void) | undefined;
 		}
 	> {}
 
@@ -676,8 +710,53 @@ export namespace Rule {
 	}
 
 	type Node =
-		| (AST.Program & { parent: null })
-		| (Exclude<ESTree.Node, ESTree.Program> & NodeParentExtension);
+		| AST.Program
+		| PreciselyTypedRuleNode
+		| UnmodeledRuleNode<
+				Exclude<NodeTypes, "Program" | PreciselyTypedRuleNode["type"]>
+		  >;
+
+	namespace AST {
+		interface AdditionalParentMap {}
+
+		interface Program extends JSProgram {
+			parent: null;
+		}
+
+		interface ExportDefaultDeclaration
+			extends ESTree.ExportDefaultDeclaration {
+			parent: ParentOf<"ExportDefaultDeclaration">;
+		}
+
+		interface ImportDeclaration extends ESTree.ImportDeclaration {
+			parent: ParentOf<"ImportDeclaration">;
+			specifiers: Array<
+				| ImportSpecifier
+				| ESTree.ImportDefaultSpecifier
+				| ESTree.ImportNamespaceSpecifier
+			>;
+		}
+
+		interface ImportSpecifier extends ESTree.ImportSpecifier {
+			parent: ParentOf<"ImportSpecifier">;
+		}
+
+		interface MethodDefinition extends ESTree.MethodDefinition {
+			parent: ParentOf<"MethodDefinition">;
+		}
+
+		interface Property extends ESTree.Property {
+			parent: ParentOf<"Property">;
+		}
+
+		interface SwitchCase extends ESTree.SwitchCase {
+			parent: ParentOf<"SwitchCase">;
+		}
+
+		interface VariableDeclarator extends ESTree.VariableDeclarator {
+			parent: ParentOf<"VariableDeclarator">;
+		}
+	}
 
 	interface RuleListener extends NodeListener {
 		onCodePathStart?(codePath: CodePath, node: Node): void;
@@ -790,7 +869,7 @@ export namespace Rule {
 	type ReportDescriptorMessage = ViolationMessage;
 	type ReportDescriptorLocation = ViolationLocation<JSSyntaxElement>;
 
-	type RuleFixer = RuleTextEditor<ESTree.Node | AST.Token>;
+	type RuleFixer = RuleTextEditor<ESTree.Node | JSToken>;
 	type Fix = RuleTextEdit;
 }
 

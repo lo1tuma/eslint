@@ -118,6 +118,8 @@ The source file for a rule exports an object with the following properties. Both
 
 A rule can use the current node and its surrounding tree to report or fix problems.
 
+For JavaScript rules written in TypeScript, named visitors such as `ImportSpecifier` infer the node's `parent` type. Use `Rule.AST.ImportSpecifier` from `eslint` when you need to name that node type elsewhere. Parser integrations can augment `Rule.AST.AdditionalParentMap` to add parent types for individual nodes without widening other nodes.
+
 Here are methods for the [array-callback-return](../rules/array-callback-return) rule:
 
 ```js
